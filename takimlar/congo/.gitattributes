@@ -1,0 +1,2 @@
+# Kabuk betikleri kartta (Linux) çalışır; Windows'ta düzenlense de LF satır sonuyla kalsın
+*.sh text eol=lf
