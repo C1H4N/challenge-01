@@ -169,6 +169,10 @@ class DegerlendirmeVeTestSetiTesti(unittest.TestCase):
 
             model_dizini = kok / "model"
             model_dizini.mkdir()
+            (model_dizini / "model_meta.json").write_text(
+                json.dumps({"siniflar": ["ariza", "normal"], "kanal_ort": [0.0] * 6, "kanal_std": [1.0] * 6}),
+                encoding="utf-8",
+            )
             kal = {
                 "sinif_ortalamalari": {"ariza": [5.0, 0.0], "normal": [0.0, 0.0]},
                 "ters_kovaryans": [[1.0, 0.0], [0.0, 1.0]],

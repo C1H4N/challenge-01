@@ -38,16 +38,51 @@ def siniflari_oku(yol: Path) -> list[str]:
     return siniflar
 
 
-def etiketleri_oku(test_seti: Path, siniflar: list[str]) -> list[tuple[Path, int | None, str]]:
-    """etiketler.csv satırlarını (csv_yolu, sinif_id | None, etiket_metni) olarak döndürür.
+def model_meta_oku(model_dizini: Path) -> dict:
+    """model_meta.json zorunludur: modelin çıktı sınıf sırası ve eğitimdeki normalizasyon buradadır.
 
-    `sinif_id is None` → eğitimde görülmemiş `bilinmeyen` anomali örneği (AUROC için).
+    Bu dosya olmadan değerlendirme yapılırsa normalizasyon atlanır ve sınıf numaraları yanlış
+    eşlenir; sonuç sessizce yanlış çıkar. Bu yüzden eksikse açık hata verilir.
+    """
+    yol = model_dizini / "model_meta.json"
+    if not yol.is_file():
+        raise FileNotFoundError(
+            f"model_meta.json bulunamadı: {yol}. Sınıf sırası ve normalizasyon bilgisi olmadan model "
+            "değerlendirilemez; dosyayı training/egit.py üretir, model.onnx ile birlikte model/ altına koyun."
+        )
+    meta = json.loads(yol.read_text(encoding="utf-8"))
+    eksik = [alan for alan in ("siniflar", "kanal_ort", "kanal_std") if not meta.get(alan)]
+    if eksik:
+        raise ValueError(f"model_meta.json içinde eksik alan(lar): {', '.join(eksik)} ({yol})")
+    for alan in ("kanal_ort", "kanal_std"):
+        if len(meta[alan]) != 6:
+            raise ValueError(f"model_meta.json '{alan}' 6 kanal içermeli, {len(meta[alan])} var")
+    return meta
+
+
+def etiketleri_oku(
+    test_seti: Path,
+    test_siniflari: list[str],
+    model_siniflari: list[str],
+) -> list[tuple[Path, int | None, str]]:
+    """etiketler.csv satırlarını (csv_yolu, model_sinif_id | None, etiket_metni) olarak döndürür.
+
+    Sınıf numarası her zaman **modelin çıktı sırasına** göredir (model_meta.json). Test setindeki
+    `siniflar.txt` yalnızca test setinin kendi listesidir; sırası modelinkinden farklı olabilir ya da
+    bazı sınıfları içermeyebilir. Etiketler sınıf adıyla eşlenir.
+    `model_sinif_id is None` → eğitimde görülmemiş `bilinmeyen` anomali örneği (AUROC için).
     """
     etiket_dosyasi = test_seti / "etiketler.csv"
     if not etiket_dosyasi.is_file():
         raise FileNotFoundError(f"etiketler.csv bulunamadı: {etiket_dosyasi}")
 
-    ad_to_id = {ad: i for i, ad in enumerate(siniflar)}
+    ad_to_id = {ad: i for i, ad in enumerate(model_siniflari)}
+    bilinmeyen_siniflar = sorted(set(test_siniflari) - set(model_siniflari))
+    if bilinmeyen_siniflar:
+        raise ValueError(
+            f"siniflar.txt modelin bilmediği sınıf(lar) içeriyor: {bilinmeyen_siniflar} "
+            f"(model sınıfları: {model_siniflari}). Eğitimde olmayan arızalar 'bilinmeyen' etiketiyle yazılmalı."
+        )
     ornekler_dizini = test_seti / "ornekler"
     kayitlar: list[tuple[Path, int | None, str]] = []
 
@@ -66,16 +101,19 @@ def etiketleri_oku(test_seti: Path, siniflar: list[str]) -> list[tuple[Path, int
 
             if ham_deger.lower() in BILINMEYEN_ETIKETLER:
                 kayitlar.append((yol, None, "bilinmeyen"))
-            elif ham_deger in ad_to_id:
-                kayitlar.append((yol, ad_to_id[ham_deger], ham_deger))
+                continue
+            if ham_deger in ad_to_id:
+                ad = ham_deger
             else:
+                # Sayısal etiket, test setinin kendi siniflar.txt sırasına göredir; ada çevrilip modele eşlenir.
                 try:
-                    sinif_id = int(ham_deger)
+                    test_no = int(ham_deger)
                 except ValueError as hata:
                     raise ValueError(f"Bilinmeyen etiket değeri: {ham_deger!r} ({dosya_adi})") from hata
-                if not 0 <= sinif_id < len(siniflar):
-                    raise ValueError(f"Sınıf numarası aralık dışı ({sinif_id}): {dosya_adi}")
-                kayitlar.append((yol, sinif_id, siniflar[sinif_id]))
+                if not 0 <= test_no < len(test_siniflari):
+                    raise ValueError(f"Sınıf numarası siniflar.txt aralığı dışında ({test_no}): {dosya_adi}")
+                ad = test_siniflari[test_no]
+            kayitlar.append((yol, ad_to_id[ad], ad))
 
     if not kayitlar:
         raise ValueError(f"etiketler.csv içinde değerlendirilecek örnek yok: {etiket_dosyasi}")
@@ -90,15 +128,15 @@ def degerlendir(
     motor=None,
     isinma_sayisi: int = 5,
     bootstrap_tekrar: int = 1000,
+    baslik_denetimi: str = "uyar",
 ) -> dict:
     """Test setini değerlendirir, sonuc.json ve ayrintili_rapor.json dosyalarını yazar."""
-    siniflar = siniflari_oku(test_seti / "siniflar.txt")
-    kayitlar = etiketleri_oku(test_seti, siniflar)
-
-    meta_yolu = model_dizini / "model_meta.json"
-    meta = json.loads(meta_yolu.read_text(encoding="utf-8")) if meta_yolu.is_file() else {}
-    kanal_ort = meta.get("kanal_ort")
-    kanal_std = meta.get("kanal_std")
+    meta = model_meta_oku(model_dizini)
+    siniflar = list(meta["siniflar"])  # modelin çıktı sırası: tahmin numaraları buna göredir
+    kanal_ort = meta["kanal_ort"]
+    kanal_std = meta["kanal_std"]
+    test_siniflari = siniflari_oku(test_seti / "siniflar.txt")
+    kayitlar = etiketleri_oku(test_seti, test_siniflari, siniflar)
 
     kalibrasyon_yolu = model_dizini / "anomali_kalibrasyon.json"
     anomali = MahalanobisAnomali.dosyadan_yukle(kalibrasyon_yolu) if kalibrasyon_yolu.is_file() else None
@@ -109,6 +147,7 @@ def degerlendir(
             model_yolu=model_dizini / "model.onnx",
             calistirici=calistirici,
             artifacts_dizini=model_dizini / "artifacts",
+            baslik_denetimi=baslik_denetimi,
         )
 
     cikarim_sureleri_ms: list[float] = []
@@ -138,6 +177,12 @@ def degerlendir(
 
             anomali_skoru = anomali.skor(gomme) if (anomali is not None and gomme is not None) else None
             t_uc_son = time.perf_counter()
+
+            if len(olasiliklar) != len(siniflar):
+                raise ValueError(
+                    f"Model {len(olasiliklar)} sınıf çıkarıyor, model_meta.json {len(siniflar)} sınıf diyor; "
+                    "model.onnx ile model_meta.json aynı eğitimden gelmeli."
+                )
 
             cikarim_ms = (t_cik_son - t_cik_bas) * 1000.0
             uc_uca_ms = (t_uc_son - t_uc_bas) * 1000.0
@@ -205,7 +250,11 @@ def degerlendir(
     ayrinti = {
         "calistirici": calistirici,
         "aktif_saglayicilar": getattr(motor, "aktif_saglayicilar", [calistirici]),
+        "tidl_baslik": getattr(motor, "baslik_durumu", None),
         "siniflar": siniflar,
+        "test_siniflari": test_siniflari,
+        "makro_f1_notu": "Makro-F1, test setinde örneği bulunan bilinen sınıfların F1 ortalamasıdır; "
+                         "'bilinmeyen' örnekler yalnızca AUROC'a girer.",
         "sinif_raporu": sinif_raporu,
         "bilinmeyen_auroc": auroc,
         "sonuc": sonuc,
@@ -225,6 +274,8 @@ def arguman_al(argv: list[str] | None = None) -> argparse.Namespace:
     a.add_argument("--calistirici", choices=["tidl", "cpu"], default="tidl", help="çıkarım motoru (varsayılan: tidl)")
     a.add_argument("--isinma", type=int, default=5, help="ısınma turu sayısı")
     a.add_argument("--bootstrap", type=int, default=1000, help="güven aralığı bootstrap tekrarı")
+    a.add_argument("--baslik-denetimi", choices=["uyar", "kati", "kapali"], default="uyar",
+                   help="TIDL başlık (0x20250429) denetimi: uyar (varsayılan), kati ya da kapali")
     return a.parse_args(argv)
 
 
@@ -237,6 +288,7 @@ def main() -> int:
         calistirici=ayarlar.calistirici,
         isinma_sayisi=ayarlar.isinma,
         bootstrap_tekrar=ayarlar.bootstrap,
+        baslik_denetimi=ayarlar.baslik_denetimi,
     )
     print(json.dumps(sonuc, ensure_ascii=False, indent=2))
     return 0

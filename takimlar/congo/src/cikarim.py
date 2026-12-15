@@ -3,8 +3,10 @@
 Tuzak korumaları (forum ve dokümantasyon bulgularına göre):
 1. `calistirici="tidl"` seçildiğinde `TIDLExecutionProvider` listede yoksa sessizce CPU'ya
    düşmek yerine açık hata verir (`sudo` ortam değişkeni silinme tuzağını yakalar).
-2. `artifacts/subgraph_0_tidl_net.bin` varsa ilk 4 baytının SDK 11.0 başlığı (`0x20250429`)
-   olduğunu doğrular.
+2. `artifacts/subgraph_0_tidl_net.bin` ilk 4 baytının SDK 11.0 başlığı (`0x20250429`) olup
+   olmadığına bakar. Bu değer forumdaki bir topluluk yazısından gelir ve kartta doğrulanmamıştır;
+   bu yüzden varsayılan olarak yalnızca UYARI verir. Asıl güvence, oturumun gerçekten
+   `TIDLExecutionProvider` ile açılmasıdır (aşağıda zorunlu denetlenir).
 3. Oturum kapanırken `self.oturum = None; gc.collect()` ile DDR bellek sızıntısını önler.
 """
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 import gc
 import json
 import struct
+import sys
 from pathlib import Path
 from typing import Sequence
 
@@ -47,6 +50,30 @@ def tidl_baslik_dogrula(artifacts_dizini: Path) -> tuple[bool, str]:
         f"beklenen 0x{BEKLENEN_TIDL_BASLIK:08X} (edgeai-tidl-tools 11_00_06_00 + "
         "c7x_firmware_version=11_00_00_00 ile derleyin)",
     )
+
+
+BASLIK_DENETIM_MODLARI = ("uyar", "kati", "kapali")
+
+
+def baslik_denetimi_uygula(artifacts_dizini: Path, mod: str = "uyar") -> dict | None:
+    """TIDL başlık denetimini seçilen moda göre uygular.
+
+    - "uyar" (varsayılan): uyuşmazlıkta stderr'e uyarı yazar, devam eder.
+    - "kati": uyuşmazlıkta RuntimeError (yalnızca başlık değeri kartta doğrulandıktan sonra kullanın).
+    - "kapali": denetim yapılmaz.
+    Sonucu {"dogrulandi": bool, "mesaj": str} olarak döndürür (raporlama için); kapalıysa None.
+    """
+    if mod not in BASLIK_DENETIM_MODLARI:
+        raise ValueError(f"baslik_denetimi {BASLIK_DENETIM_MODLARI} değerlerinden biri olmalı, gelen: {mod!r}")
+    if mod == "kapali":
+        return None
+    ok, mesaj = tidl_baslik_dogrula(artifacts_dizini)
+    if not ok:
+        if mod == "kati":
+            raise RuntimeError(f"TIDL artifact doğrulaması başarısız: {mesaj}")
+        print(f"UYARI: TIDL başlık denetimi: {mesaj}. Oturumun TIDL ile açılıp açılmadığı ayrıca denetleniyor.",
+              file=sys.stderr)
+    return {"dogrulandi": ok, "mesaj": mesaj}
 
 
 class MahalanobisAnomali:
@@ -143,7 +170,7 @@ class CikarimMotoru:
         model_yolu: Path,
         calistirici: str = "tidl",
         artifacts_dizini: Path | None = None,
-        baslik_denetle: bool = True,
+        baslik_denetimi: str = "uyar",
     ) -> None:
         if calistirici not in ("tidl", "cpu"):
             raise ValueError(f"calistirici 'tidl' ya da 'cpu' olmalı, gelen: {calistirici!r}")
@@ -155,6 +182,7 @@ class CikarimMotoru:
         self.model_yolu = model_yolu
         self.calistirici = calistirici
         self.artifacts_dizini = artifacts_dizini or (model_yolu.parent / "artifacts")
+        self.baslik_durumu: dict | None = None
         mevcut = ort.get_available_providers()
 
         if calistirici == "tidl":
@@ -169,10 +197,7 @@ class CikarimMotoru:
                     f"TIDL derleme klasörü bulunamadı: {self.artifacts_dizini}. "
                     "Modeli önce `training/tidl_derle.py` ile derleyin."
                 )
-            if baslik_denetle:
-                ok, mesaj = tidl_baslik_dogrula(self.artifacts_dizini)
-                if not ok:
-                    raise RuntimeError(f"TIDL artifact doğrulaması başarısız: {mesaj}")
+            self.baslik_durumu = baslik_denetimi_uygula(self.artifacts_dizini, baslik_denetimi)
 
             saglayicilar = ["TIDLExecutionProvider", "CPUExecutionProvider"]
             secenekler = [

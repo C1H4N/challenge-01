@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -38,6 +39,13 @@ def derle(ayarlar: argparse.Namespace) -> int:
         raise FileNotFoundError(f"ONNX modeli bulunamadı: {ayarlar.model}")
     if not ayarlar.kalibrasyon.is_file():
         raise FileNotFoundError(f"Kalibrasyon dosyası bulunamadı: {ayarlar.kalibrasyon}")
+    if not ayarlar.tidl_tools_path:
+        raise SystemExit(
+            "TIDL araçlarının yolu yok: --tidl-tools-path verin ya da TIDL_TOOLS_PATH ortam değişkenini "
+            "ayarlayın (edgeai-tidl-tools 11_00_06_00 kurulumunda setup.sh bunu söyler)."
+        )
+    if not Path(ayarlar.tidl_tools_path).is_dir():
+        raise SystemExit(f"TIDL araçları klasörü bulunamadı: {ayarlar.tidl_tools_path}")
 
     import onnxruntime as ort
 
@@ -115,7 +123,8 @@ def arguman_al(argv: list[str] | None = None) -> argparse.Namespace:
     a.add_argument("--kalibrasyon-kare", type=int, default=50)
     a.add_argument("--kalibrasyon-tur", type=int, default=5)
     a.add_argument("--firmware", default="11_00_00_00", help="Karttaki C7x firmware sürümü")
-    a.add_argument("--tidl-tools-path", default="", help="TIDL_TOOLS_PATH (boşsa ortam değişkeninden)")
+    a.add_argument("--tidl-tools-path", default=os.environ.get("TIDL_TOOLS_PATH", ""),
+                   help="TIDL araçları klasörü (verilmezse TIDL_TOOLS_PATH ortam değişkeninden okunur)")
     a.add_argument("--platform", default="J7")
     a.add_argument("--surum", default="11.0")
     a.add_argument("--hata-ayiklama", type=int, default=1)

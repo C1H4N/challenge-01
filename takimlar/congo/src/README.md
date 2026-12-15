@@ -17,8 +17,8 @@ pip paketi, derleme ya da apt paketi gerekmez.
 | `imu_dogrula.py` | Kartta öz-test: aygıt, WHO_AM_I, örnekleme hızı, FIFO hizası, durağanlık, baskın frekanslar |
 | `spektrogram.py` | Ham 6 kanallı IMU penceresinden `(6, 64, 32)` log-genlik spektrogramı (saf numpy; eğitimle birebir aynı) |
 | `metrikler.py` | Makro-F1, karışıklık matrisi, %95 bootstrap güven aralığı, bilinmeyen anomali AUROC, gecikme/FPS (saf numpy) |
-| `cikarim.py` | ONNX Runtime (TIDL / CPU) çıkarım motoru, `0x20250429` başlık denetimi, DDR temizliği ve min-Mahalanobis anomali skoru |
-| `degerlendir.py` | `degerlendir.sh` tarafından çağrılır; `test-seti/` üzerinde ölçüm yapıp `sonuc.json` ve `ayrintili_rapor.json` yazar |
+| `cikarim.py` | ONNX Runtime (TIDL / CPU) çıkarım motoru, `0x20250429` başlık denetimi (kartta doğrulanana kadar yalnızca uyarı), DDR temizliği ve min-Mahalanobis anomali skoru |
+| `degerlendir.py` | `degerlendir.sh` tarafından çağrılır; `test-seti/` üzerinde ölçüm yapıp `sonuc.json` ve `ayrintili_rapor.json` yazar. Sınıf sırası `model/model_meta.json`'dan alınır (zorunlu); test setindeki etiketler modele sınıf adıyla eşlenir |
 
 ### Kartta ilk adım: IMU'yu doğrulayın
 
