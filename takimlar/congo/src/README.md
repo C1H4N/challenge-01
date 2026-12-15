@@ -15,6 +15,10 @@ pip paketi, derleme ya da apt paketi gerekmez.
 | `imu/sahte.py` | SPI seviyesinde sahte ICM-20948: kart olmadan (PC'de) geliştirme ve test |
 | `kaydet.py` | Etiketli ham kayıt: CSV (örnekler) + JSON (sınıf, oturum, koşullar, ölçülen hız, taşmalar) |
 | `imu_dogrula.py` | Kartta öz-test: aygıt, WHO_AM_I, örnekleme hızı, FIFO hizası, durağanlık, baskın frekanslar |
+| `spektrogram.py` | Ham 6 kanallı IMU penceresinden `(6, 64, 32)` log-genlik spektrogramı (saf numpy; eğitimle birebir aynı) |
+| `metrikler.py` | Makro-F1, karışıklık matrisi, %95 bootstrap güven aralığı, bilinmeyen anomali AUROC, gecikme/FPS (saf numpy) |
+| `cikarim.py` | ONNX Runtime (TIDL / CPU) çıkarım motoru, `0x20250429` başlık denetimi, DDR temizliği ve min-Mahalanobis anomali skoru |
+| `degerlendir.py` | `degerlendir.sh` tarafından çağrılır; `test-seti/` üzerinde ölçüm yapıp `sonuc.json` ve `ayrintili_rapor.json` yazar |
 
 ### Kartta ilk adım: IMU'yu doğrulayın
 
