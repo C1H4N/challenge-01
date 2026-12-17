@@ -1,3 +1,4 @@
 # Ham kayıtlar ve geçici çıktılar repoya girmez (eğitim verisi paylaşımı zorunlu değil; nitelikleri README'de)
 veri/
 __pycache__/
+training/cikti/

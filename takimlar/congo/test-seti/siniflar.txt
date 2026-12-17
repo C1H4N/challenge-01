@@ -1,0 +1,4 @@
+sağ-alt
+sağ-üst
+sol-alt
+sol-üst

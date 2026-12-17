@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""test-seti/ üzerinde modeli değerlendirir ve olcum/calistir.py biçiminde sonuc.json yazar.
+"""İZ: test-seti/ üzerinde modeli değerlendirir ve olcum/calistir.py biçiminde sonuc.json yazar.
+
+Her test örneği vuruşu içeren ham kayıttır (CSV, 6 eksen). Değerlendirme vuruşu kendisi bulur (src/iz), özellikleri
+çıkarır ve modeli çalıştırır; vuruşu bulunamayan örnek "vuruş yok" tahmini olarak HATA sayılır, atlanmaz.
 
 Kullanım:
     python3 src/degerlendir.py \
         --test-seti "$TEST_SETI" \
         --model-dizini "$TAKIM_DIZINI/model" \
         --cikti "$CIKTI_DIZINI/sonuc.json" \
-        --calistirici tidl
+        --calistirici auto      # model/artifacts varsa TIDL (zorunlu), yoksa CPU
 """
 
 from __future__ import annotations
@@ -24,7 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cikarim import CikarimMotoru, MahalanobisAnomali  # noqa: E402
 from metrikler import auroc_hesapla, bootstrap_guven_araligi, gecikme_ozeti, sinif_metrikleri  # noqa: E402
-from spektrogram import csv_oku, spektrogram_hesapla  # noqa: E402
+from iz import VurusYok, csv_oku, meta_dogrula, model_girdisi  # noqa: E402
+
+VURUS_YOK = "vuruş yok"
 
 BILINMEYEN_ETIKETLER = {"bilinmeyen", "anomali", "unknown", "-1"}
 
@@ -48,16 +53,21 @@ def model_meta_oku(model_dizini: Path) -> dict:
     if not yol.is_file():
         raise FileNotFoundError(
             f"model_meta.json bulunamadı: {yol}. Sınıf sırası ve normalizasyon bilgisi olmadan model "
-            "değerlendirilemez; dosyayı training/egit.py üretir, model.onnx ile birlikte model/ altına koyun."
+            "değerlendirilemez; dosyayı training/iz_egit.py üretir, model.onnx ile birlikte model/ altına koyun."
         )
     meta = json.loads(yol.read_text(encoding="utf-8"))
-    eksik = [alan for alan in ("siniflar", "kanal_ort", "kanal_std") if not meta.get(alan)]
-    if eksik:
-        raise ValueError(f"model_meta.json içinde eksik alan(lar): {', '.join(eksik)} ({yol})")
-    for alan in ("kanal_ort", "kanal_std"):
-        if len(meta[alan]) != 6:
-            raise ValueError(f"model_meta.json '{alan}' 6 kanal içermeli, {len(meta[alan])} var")
+    try:
+        meta_dogrula(meta)
+    except ValueError as hata:
+        raise ValueError(f"{hata} ({yol})") from None
     return meta
+
+
+def calistirici_sec(istenen: str, model_dizini: Path) -> str:
+    """'auto': model/artifacts klasörü varsa TIDL (TIDL açılamazsa açık hata), yoksa CPU."""
+    if istenen != "auto":
+        return istenen
+    return "tidl" if (model_dizini / "artifacts").is_dir() else "cpu"
 
 
 def etiketleri_oku(
@@ -124,7 +134,7 @@ def degerlendir(
     test_seti: Path,
     model_dizini: Path,
     cikti_yolu: Path,
-    calistirici: str = "tidl",
+    calistirici: str = "auto",
     motor=None,
     isinma_sayisi: int = 5,
     bootstrap_tekrar: int = 1000,
@@ -133,8 +143,7 @@ def degerlendir(
     """Test setini değerlendirir, sonuc.json ve ayrintili_rapor.json dosyalarını yazar."""
     meta = model_meta_oku(model_dizini)
     siniflar = list(meta["siniflar"])  # modelin çıktı sırası: tahmin numaraları buna göredir
-    kanal_ort = meta["kanal_ort"]
-    kanal_std = meta["kanal_std"]
+    calistirici = calistirici_sec(calistirici, model_dizini)
     test_siniflari = siniflari_oku(test_seti / "siniflar.txt")
     kayitlar = etiketleri_oku(test_seti, test_siniflari, siniflar)
 
@@ -157,22 +166,39 @@ def degerlendir(
     anomali_etiketleri: list[int] = []
     anomali_skorlari: list[float] = []
     tahmin_satirlari: list[dict] = []
+    vurus_bulunamayan = 0
+    yok_id = len(siniflar)  # "vuruş yok" tahmini: modelin sınıflarının dışında, hata olarak sayılır
 
     try:
         # Isınma turları (ilk çağrı bellek/önbellek başlatma etkisini ölçümden ayırır)
-        ilk_veri = csv_oku(kayitlar[0][0])
-        ilk_spek = spektrogram_hesapla(ilk_veri, kanal_ort, kanal_std)
-        for _ in range(max(isinma_sayisi, 0)):
-            motor.calistir(ilk_spek)
+        ilk_girdi = None
+        for yol, _, _ in kayitlar:
+            try:
+                ilk_girdi = model_girdisi(csv_oku(yol), meta)
+                break
+            except VurusYok:
+                continue
+        for _ in range(max(isinma_sayisi, 0) if ilk_girdi is not None else 0):
+            motor.calistir(ilk_girdi)
 
         for yol, sinif_id, etiket_metni in kayitlar:
             ham = csv_oku(yol)
 
             t_uc_bas = time.perf_counter()
-            spek = spektrogram_hesapla(ham, kanal_ort, kanal_std)
+            try:
+                girdi = model_girdisi(ham, meta)
+            except VurusYok as hata:
+                vurus_bulunamayan += 1
+                if sinif_id is not None:
+                    gercek_bilinen.append(sinif_id)
+                    tahmin_bilinen.append(yok_id)
+                tahmin_satirlari.append({"dosya": yol.name, "gercek": etiket_metni, "tahmin": VURUS_YOK,
+                                         "guven": None, "anomali_skoru": None, "cikarim_ms": None,
+                                         "not": str(hata)})
+                continue
 
             t_cik_bas = time.perf_counter()
-            olasiliklar, gomme = motor.calistir(spek)
+            olasiliklar, gomme = motor.calistir(girdi)
             t_cik_son = time.perf_counter()
 
             anomali_skoru = anomali.skor(gomme) if (anomali is not None and gomme is not None) else None
@@ -212,10 +238,14 @@ def degerlendir(
 
     if not gercek_bilinen:
         raise ValueError("Test setinde bilinen sınıflara ait hiç örnek bulunamadı")
+    if not cikarim_sureleri_ms:
+        raise ValueError("Test setindeki hiçbir örnekte vuruş bulunamadı")
 
-    sinif_raporu = sinif_metrikleri(gercek_bilinen, tahmin_bilinen, len(siniflar))
+    # "vuruş yok" fazladan bir sütun olarak eklenir: o sınıfta gerçek örnek olmadığı için Makro-F1 ortalamasına
+    # girmez, ama vuruşu bulunamayan örnek kendi sınıfının duyarlılığını düşürür (hata sayılır).
+    sinif_raporu = sinif_metrikleri(gercek_bilinen, tahmin_bilinen, len(siniflar) + 1)
     ga_alt, ga_ust = bootstrap_guven_araligi(
-        gercek_bilinen, tahmin_bilinen, len(siniflar), tekrar=bootstrap_tekrar
+        gercek_bilinen, tahmin_bilinen, len(siniflar) + 1, tekrar=bootstrap_tekrar
     )
     gecikme = gecikme_ozeti(cikarim_sureleri_ms)
     uc_uca = gecikme_ozeti(uc_uca_sureleri_ms)
@@ -228,7 +258,8 @@ def degerlendir(
         "uc_uca_gecikme_ort_ms": uc_uca["gecikme_ort_ms"],
         "uc_uca_fps": uc_uca["fps"],
         "bilinen_ornek_sayisi": float(len(gercek_bilinen)),
-        "tidl_aktif": 1.0 if (calistirici == "tidl") else 0.0,
+        "vurus_bulunamayan": float(vurus_bulunamayan),
+        "tidl_aktif": 1.0 if "TIDLExecutionProvider" in getattr(motor, "aktif_saglayicilar", []) else 0.0,
     }
     if auroc is not None:
         ek_metrikler["bilinmeyen_auroc"] = auroc
@@ -252,6 +283,7 @@ def degerlendir(
         "aktif_saglayicilar": getattr(motor, "aktif_saglayicilar", [calistirici]),
         "tidl_baslik": getattr(motor, "baslik_durumu", None),
         "siniflar": siniflar,
+        "karisiklik_sutunlari": siniflar + [VURUS_YOK],
         "test_siniflari": test_siniflari,
         "makro_f1_notu": "Makro-F1, test setinde örneği bulunan bilinen sınıfların F1 ortalamasıdır; "
                          "'bilinmeyen' örnekler yalnızca AUROC'a girer.",
@@ -271,7 +303,8 @@ def arguman_al(argv: list[str] | None = None) -> argparse.Namespace:
     a.add_argument("--test-seti", type=Path, required=True, help="test-seti/ klasörü")
     a.add_argument("--model-dizini", type=Path, default=Path("model"), help="model.onnx ve artifacts/ klasörü")
     a.add_argument("--cikti", type=Path, required=True, help="yazılacak sonuc.json yolu")
-    a.add_argument("--calistirici", choices=["tidl", "cpu"], default="tidl", help="çıkarım motoru (varsayılan: tidl)")
+    a.add_argument("--calistirici", choices=["auto", "tidl", "cpu"], default="auto",
+                   help="çıkarım motoru: auto (varsayılan; model/artifacts varsa TIDL zorunlu, yoksa CPU), tidl, cpu")
     a.add_argument("--isinma", type=int, default=5, help="ısınma turu sayısı")
     a.add_argument("--bootstrap", type=int, default=1000, help="güven aralığı bootstrap tekrarı")
     a.add_argument("--baslik-denetimi", choices=["uyar", "kati", "kapali"], default="uyar",

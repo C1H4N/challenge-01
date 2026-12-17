@@ -33,7 +33,7 @@ sys.path.insert(0, str(REPO_KOKU / "olcum"))
 from cikarim import BEKLENEN_TIDL_BASLIK, baslik_denetimi_uygula  # noqa: E402
 from degerlendir import degerlendir  # noqa: E402
 
-MODEL_SINIFLARI = ["dengesiz", "gevsek", "kapali", "normal", "surtunme"]  # egit.py: sorted(eğitim sınıfları)
+MODEL_SINIFLARI = ["dengesiz", "gevsek", "kapali", "normal", "surtunme"]  # sınıf adlarının kendisi önemsiz; sıra önemli
 
 
 class KusursuzMotor:
@@ -54,8 +54,23 @@ class KusursuzMotor:
         pass
 
 
-def test_seti_kur(kok: Path, siniflar_txt: list[str], etiketler: list[tuple[str, str]]) -> Path:
-    """etiketler: (sinif_adi, csv'deki deger) çiftleri; her biri için rastgele bir pencere yazılır."""
+def vuruslu_kayit(rng: np.random.Generator, uzunluk: int = 1590, tepe: int = 700) -> np.ndarray:
+    """Durağan kart (z ≈ 1 g, 2 mg gürültü) ve tepe anında sönümlü bir vuruş içeren (uzunluk, 6) kayıt."""
+    ham = rng.normal(scale=0.002, size=(uzunluk, 6))
+    ham[:, 2] += 1.0
+    t = np.arange(uzunluk - tepe)
+    sonum = np.exp(-t / 25.0)
+    for eksen, genlik in enumerate((0.15, 0.3, 0.9, 20.0, 10.0, 5.0)):
+        ham[tepe:, eksen] += genlik * sonum * np.cos(0.4 * (eksen + 1) * t)
+    return ham
+
+
+def test_seti_kur(kok: Path, siniflar_txt: list[str], etiketler: list[tuple[str, str]],
+                  vurussuz: set[int] | None = None) -> Path:
+    """etiketler: (sinif_adi, csv'deki deger) çiftleri; her biri için vuruşlu bir kayıt yazılır.
+
+    vurussuz: bu sıradaki örnekler vuruş içermez (değerlendirme bunları "vuruş yok" hatası saymalı).
+    """
     test_seti = kok / "test-seti"
     (test_seti / "ornekler").mkdir(parents=True)
     (test_seti / "siniflar.txt").write_text("\n".join(siniflar_txt) + "\n", encoding="utf-8")
@@ -66,10 +81,13 @@ def test_seti_kur(kok: Path, siniflar_txt: list[str], etiketler: list[tuple[str,
         for no, (sinif, deger) in enumerate(etiketler):
             ad = f"{sinif}_{no:03d}.csv"
             yazici.writerow([ad, deger])
+            ham = vuruslu_kayit(rng)
+            if vurussuz and no in vurussuz:
+                ham = rng.normal(scale=0.002, size=ham.shape) + np.array([0, 0, 1.0, 0, 0, 0])
             with open(test_seti / "ornekler" / ad, "w", newline="", encoding="utf-8") as ornek:
                 w = csv.writer(ornek)
                 w.writerow(["ax_g", "ay_g", "az_g", "gx_dps", "gy_dps", "gz_dps"])
-                w.writerows(rng.normal(size=(512, 6)).round(5).tolist())
+                w.writerows(ham.round(5).tolist())
     return test_seti
 
 
@@ -81,7 +99,8 @@ def model_dizini_kur(kok: Path, meta: dict | None = None) -> Path:
     return dizin
 
 
-GECERLI_META = {"siniflar": MODEL_SINIFLARI, "kanal_ort": [0.0] * 6, "kanal_std": [1.0] * 6}
+GECERLI_META = {"siniflar": MODEL_SINIFLARI, "girdi": "ozellik54", "ozellik_ort": [0.0] * 54,
+                "ozellik_std": [1.0] * 54}
 
 
 class SinifSirasiTesti(unittest.TestCase):
@@ -143,6 +162,19 @@ class SinifSirasiTesti(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "sınıf çıkarıyor"):
                 self._degerlendir(kok, ts, md, ["normal"], sinif_sayisi=4)
 
+    def test_vurusu_bulunamayan_ornek_hata_sayilir(self):
+        """Vuruşu bulunamayan örnek atlanmamalı; kendi sınıfının duyarlılığını düşürmeli."""
+        etiketler = [("normal", "normal"), ("normal", "normal"), ("kapali", "kapali"), ("kapali", "kapali")]
+        with tempfile.TemporaryDirectory() as gecici:
+            kok = Path(gecici)
+            ts = test_seti_kur(kok, ["kapali", "normal"], etiketler, vurussuz={1})
+            md = model_dizini_kur(kok, GECERLI_META)
+            sonuc = self._degerlendir(kok, ts, md, ["normal", "kapali", "kapali"])
+            self.assertEqual(sonuc["ek_metrikler"]["vurus_bulunamayan"], 1.0)
+            self.assertLess(sonuc["metrik_degeri"], 1.0)
+            rapor = json.loads((kok / "cikti" / "ayrintili_rapor.json").read_text(encoding="utf-8"))
+            self.assertEqual(rapor["tahminler"][1]["tahmin"], "vuruş yok")
+
 
 class ModelMetaTesti(unittest.TestCase):
     def test_model_meta_yoksa_acik_hata(self):
@@ -158,7 +190,7 @@ class ModelMetaTesti(unittest.TestCase):
             kok = Path(gecici)
             ts = test_seti_kur(kok, ["normal"], [("normal", "normal")])
             md = model_dizini_kur(kok, {"siniflar": MODEL_SINIFLARI})
-            with self.assertRaisesRegex(ValueError, "kanal_ort"):
+            with self.assertRaisesRegex(ValueError, "ozellik_ort"):
                 degerlendir(ts, md, kok / "sonuc.json", motor=KusursuzMotor(["normal"]), isinma_sayisi=0)
 
 
@@ -206,7 +238,7 @@ class TidlDerleTesti(unittest.TestCase):
         with tempfile.TemporaryDirectory() as gecici:
             kok = Path(gecici)
             (kok / "m.onnx").write_bytes(b"x")
-            np.save(kok / "k.npy", np.zeros((1, 6, 64, 32), dtype=np.float32))
+            np.save(kok / "k.npy", np.zeros((1, 54, 1, 1), dtype=np.float32))
             with mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("TIDL_TOOLS_PATH", None)
                 ayarlar = tidl_derle.arguman_al(["--model", str(kok / "m.onnx"), "--kalibrasyon",

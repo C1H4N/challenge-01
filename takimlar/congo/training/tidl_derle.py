@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """ONNX modelini TI TIDL (AM67A / J722S, SDK 11.0) için derler ve başlığı doğrular.
 
-Bu betik PC'deki Ubuntu 22.04 / WSL2 + Docker ortamında `edgeai-tidl-tools 11_00_06_00`
-içinde çalıştırılır (kartın kendisinde değil).
+Bu betik `TIDLCompilationProvider` sunan bir ortamda çalışır: PC'deki Ubuntu 22.04 / WSL2 + Docker içinde
+`edgeai-tidl-tools 11_00_06_00` ya da (sağlayıcı listede görünüyorsa) kartın kendisi. İZ modeli için:
+    python3 training/tidl_derle.py --model model/model.onnx --kalibrasyon training/cikti/kalibrasyon.npy \
+        --cikti model/artifacts --bit 8
 
 Örnek kullanım:
     python3 training/tidl_derle.py \
@@ -57,8 +59,8 @@ def derle(ayarlar: argparse.Namespace) -> int:
         )
 
     kalibrasyon = np.load(ayarlar.kalibrasyon).astype(np.float32)
-    if kalibrasyon.ndim != 4 or kalibrasyon.shape[1:] != (6, 64, 32):
-        raise ValueError(f"Beklenen kalibrasyon şekli (N, 6, 64, 32), gelen: {kalibrasyon.shape}")
+    if kalibrasyon.ndim != 4 or len(kalibrasyon) == 0:
+        raise ValueError(f"Kalibrasyon (N, C, H, W) biçiminde ve boş olmamalı, gelen: {kalibrasyon.shape}")
     kal_sayisi = min(len(kalibrasyon), ayarlar.kalibrasyon_kare)
 
     if ayarlar.cikti.exists():

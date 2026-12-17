@@ -3,7 +3,8 @@
 # Tanımlı ortam değişkenleri: TAKIM_DIZINI, TEST_SETI, CIKTI_DIZINI
 set -euo pipefail
 
-CALISTIRICI="${CONGO_CALISTIRICI:-tidl}"
+# auto: model/artifacts varsa TIDL (açılamazsa açık hata), yoksa CPU.
+CALISTIRICI="${CONGO_CALISTIRICI:-auto}"
 # TIDL başlık değeri (0x20250429) kartta doğrulanana kadar yalnızca uyarı verir.
 BASLIK_DENETIMI="${CONGO_BASLIK_DENETIMI:-uyar}"
 

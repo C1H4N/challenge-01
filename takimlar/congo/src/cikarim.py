@@ -224,7 +224,7 @@ class CikarimMotoru:
         self.aktif_saglayicilar = list(self.oturum.get_providers())
 
     def calistir(self, spektrogram: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
-        """(6, 64, 32) veya (1, 6, 64, 32) spektrogram için (olasiliklar, gomme) döndürür."""
+        """Model girdisi (İZ: (1, 54, 1, 1) ölçeklenmiş özellik) için (olasiliklar, gomme) döndürür."""
         girdi = np.asarray(spektrogram, dtype=np.float32)
         if girdi.ndim == 3:
             girdi = girdi[None, ...]
