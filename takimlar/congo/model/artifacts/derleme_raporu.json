@@ -1,0 +1,30 @@
+{
+  "model": "model/model.onnx",
+  "bit": 8,
+  "firmware": "11_00_00_00",
+  "kalibrasyon_kare": 20,
+  "baslik_dogrulandi": true,
+  "baslik_mesaji": "subgraph_0_tidl_net.bin başlık 0x20250429 doğrulandı",
+  "uretilen_dosyalar": [
+    "allowedNode.txt",
+    "bufinfolog_0.csv",
+    "bufinfolog_0.txt",
+    "graphvizInfo.txt",
+    "onnxrtMetaData.txt",
+    "perfSimInfo.bin",
+    "runtimes_visualization.svg",
+    "subgraph_0_calib_raw_data.bin",
+    "subgraph_0_tidl_io_.perf_sim_config.txt",
+    "subgraph_0_tidl_io_.qunat_stats_config.txt",
+    "subgraph_0_tidl_io_1.bin",
+    "subgraph_0_tidl_io_1.bin",
+    "subgraph_0_tidl_io__stats_tool_out.bin",
+    "subgraph_0_tidl_net.bin",
+    "subgraph_0_tidl_net.bin",
+    "subgraph_0_tidl_net.bin.layer_info.txt",
+    "subgraph_0_tidl_net.bin.svg",
+    "subgraph_0_tidl_net.bin_netLog.txt",
+    "subgraph_0_tidl_net.bin_paramDebug.csv",
+    "wlinfolog_0.txt"
+  ]
+}
