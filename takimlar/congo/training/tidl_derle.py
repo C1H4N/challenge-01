@@ -127,8 +127,8 @@ def arguman_al(argv: list[str] | None = None) -> argparse.Namespace:
     a.add_argument("--firmware", default="11_00_00_00", help="Karttaki C7x firmware sürümü")
     a.add_argument("--tidl-tools-path", default=os.environ.get("TIDL_TOOLS_PATH", ""),
                    help="TIDL araçları klasörü (verilmezse TIDL_TOOLS_PATH ortam değişkeninden okunur)")
-    a.add_argument("--platform", default="J7")
-    a.add_argument("--surum", default="11.0")
+    a.add_argument("--platform", default="", help="boş bırakın (TI AM67A örneklerinde yok); eski TDA4VM değeri: J7")
+    a.add_argument("--surum", default="", help="boş bırakın (TI AM67A örneklerinde yok)")
     a.add_argument("--hata-ayiklama", type=int, default=1)
     return a.parse_args(argv)
 

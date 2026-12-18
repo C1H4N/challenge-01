@@ -8,7 +8,7 @@
    Aynı katlarda iki taban çizgisi (ölçeklenmiş 3-NN ve lojistik regresyon) ve küçük sinir ağı karşılaştırılır.
    Test seti burada KULLANILMAZ; test seti ayrı oturumdan, eğitimde hiç görülmemiş vuruşlardan oluşur.
 3. Son model bütün verilerle eğitilir ve ONNX'e aktarılır. Ağ 1×1 evrişimlerden oluşur (TIDL'in kesin desteklediği
-   katmanlar): girdi (1, 54, 1, 1) → 32 → 16 ("gomme") → sınıf sayısı ("logitler").
+   katmanlar): girdi (1, 54, 1, 1) → 32 → 16 → sınıf sayısı; tek çıkış "logitler" (1, sınıf, 1, 1).
 4. model_meta.json: sınıf sırası, özellik ölçekleme değerleri ve eğitim bilgisi. kalibrasyon.npy: TIDL nicemlemesi için.
 """
 
@@ -102,9 +102,20 @@ def dogrula(X: np.ndarray, y_id: np.ndarray, kat_listesi, sinif_sayisi: int, toh
                  "makro_f1": round(float(f1_score(y_id, t, average="macro")), 4)} for ad, t in tahminler.items()}
 
 
+class _OnnxSarmal(torch.nn.Module):
+    """Dışa aktarma için: yalnızca Conv/ReLU, tek çıkış (1, sınıf, 1, 1). Flatten ve ara çıkış yok (TIDL için en sade)."""
+
+    def __init__(self, model: IzAgi) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.model.bas(self.model.govde(x))
+
+
 def onnx_aktar(model: IzAgi, yol: Path) -> None:
     ornek = torch.zeros(1, OZELLIK_SAYISI, 1, 1)
-    torch.onnx.export(model, ornek, str(yol), input_names=["ozellik"], output_names=["logitler", "gomme"],
+    torch.onnx.export(_OnnxSarmal(model).eval(), ornek, str(yol), input_names=["ozellik"], output_names=["logitler"],
                       opset_version=13, dynamo=False)
     # TIDL, ara katmanların boyutunu bilmezse hiçbir katmanı hızlandırıcıya almaz ("Unknown input dimension");
     # şekil çıkarımı bütün ara tensörlerin boyutunu modele yazar.
@@ -150,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     import onnxruntime as ort_rt
     oturum = ort_rt.InferenceSession(str(onnx_yolu), providers=["CPUExecutionProvider"])
     ilk = Xs[:1].reshape(1, OZELLIK_SAYISI, 1, 1).astype(np.float32)
-    onnx_logit = oturum.run(["logitler"], {"ozellik": ilk})[0]
+    onnx_logit = oturum.run(["logitler"], {"ozellik": ilk})[0].reshape(1, -1)
     with torch.no_grad():
         torch_logit = model(torch.from_numpy(ilk))[0].numpy()
     fark = float(np.abs(onnx_logit - torch_logit).max())
