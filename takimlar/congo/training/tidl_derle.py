@@ -3,7 +3,7 @@
 
 Bu betik `TIDLCompilationProvider` sunan bir ortamda çalışır: PC'deki Ubuntu 22.04 / WSL2 + Docker içinde
 `edgeai-tidl-tools 11_00_06_00` ya da (sağlayıcı listede görünüyorsa) kartın kendisi. İZ modeli için:
-    python3 training/tidl_derle.py --model model/model.onnx --kalibrasyon training/cikti/kalibrasyon.npy \
+    python3 training/tidl_derle.py --model model/model.onnx --kalibrasyon training/kalibrasyon.npy \
         --cikti model/artifacts --bit 8
 
 Örnek kullanım:

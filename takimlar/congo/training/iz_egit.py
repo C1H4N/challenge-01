@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--oturum", type=Path, nargs="+", required=True, help="deney.py JSONL oturum dosyaları")
     a.add_argument("--asama", nargs="+", default=["eğitim", "test"], help="kullanılacak aşamalar")
     a.add_argument("--cikti", type=Path, default=Path("model"), help="model.onnx ve model_meta.json klasörü")
-    a.add_argument("--kalibrasyon", type=Path, default=None, help="kalibrasyon.npy yolu (varsayılan: <cikti>/../training/cikti)")
+    a.add_argument("--kalibrasyon", type=Path, default=None, help="kalibrasyon.npy yolu (varsayılan: training/kalibrasyon.npy; TIDL derlemesi bunu kullanır)")
     a.add_argument("--tohum", type=int, default=0)
     a.add_argument("--epok", type=int, default=400)
     ayar = a.parse_args(argv)
@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     (ayar.cikti / "model_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
                                                  encoding="utf-8")
 
-    kal_yolu = ayar.kalibrasyon or (Path(__file__).resolve().parent / "cikti" / "kalibrasyon.npy")
+    kal_yolu = ayar.kalibrasyon or (Path(__file__).resolve().parent / "kalibrasyon.npy")
     kal_yolu.parent.mkdir(parents=True, exist_ok=True)
     np.save(kal_yolu, Xs.reshape(-1, OZELLIK_SAYISI, 1, 1).astype(np.float32))
     print(f"Yazıldı: {onnx_yolu}, {ayar.cikti / 'model_meta.json'}, {kal_yolu} (ONNX ↔ PyTorch fark {fark:.1e})")
