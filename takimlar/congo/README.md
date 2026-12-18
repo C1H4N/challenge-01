@@ -4,8 +4,8 @@ Sıradan bir masayı, altına tek kablo ya da tek tuş eklemeden dokunmatik bir 
 kendi titreşim sensörü (ICM-20948 ivmeölçer + jiroskop) vuruşun **hangi bölgeye** yapıldığını tek noktadan öğrenir ve kararı
 internetsiz, kartın üzerinde verir.
 
-> **Taslak (18 Aralık 2026).** Sonuçlar bugüne kadarki tek kişilik, tek oturumluk veriye aittir. Çok kişili veri, ayrı oturumdan
-> son test seti ve demo videosu 18–20 Aralık'ta eklenecek; bu bölümler o zaman güncellenecek.
+> **18 Aralık 2026.** Model kurulum başına bir kez kalibre edilir (aşağıda "Kalibrasyon ve test protokolü"); test seti, kart
+> söküp yeniden takıldıktan sonra kaydedilmiş, eğitimde hiç kullanılmamış bir oturumdur. Demo videosu 20 Aralık'ta eklenecek.
 
 ## Problem ve kullanım senaryosu
 
@@ -61,13 +61,13 @@ yoksa CPU ile çalıştırır (`CONGO_CALISTIRICI=cpu|tidl` ile zorlanabilir). C
 - **Başarım metriği ve gerekçesi:** Makro-F1. Her bölgeye eşit ağırlık verir; bir bölgenin sürekli başka bölge sanılması
   (gerçek kullanımda yanlış tuş) doğruluğu az etkilerken Makro-F1'i belirgin düşürür. Ek olarak %95 bootstrap güven aralığı,
   doğruluk, gecikme ve vuruşu bulunamayan örnek sayısı raporlanır; vuruşu bulunamayan örnek **hata sayılır**, atlanmaz.
-- **Eğitim verisi:** Takımın kendi topladığı veri. 16 Aralık 2026, tek kişi, kart dört bölgenin ortasında; bölge başına 20
-  vuruş (toplam 80), hafif ve orta şiddet karışık. Kayıt, ekranda karışık sırayla hedef bölgeyi gösteren bir program ile
-  yapıldı; etiket gösterilen hedeftir. Ham kayıtlar repoya konmadı (veri setini paylaşmak zorunlu değil).
-- **Test verisi:** `test-seti/` — aynı oturumda, eğitim bittikten ve ara verildikten sonra alınan, eğitimde **hiç kullanılmamış**
-  40 vuruş (bölge başına 10). Her örnek vuruşu içeren ham 1,4 sn'lik kayıttır (CSV, 6 eksen); değerlendirme vuruşu kendisi
-  bulur. Biçim: `ornekler/*.csv` + `etiketler.csv` + `siniflar.txt`. Ayrı günden ve kart söküp takılmış bir oturumdan oluşan son
-  test seti 18 Aralık'ta bununla değiştirilecek.
+- **Eğitim verisi (kalibrasyon oturumu):** Takımın kendi topladığı veri. 18 Aralık 2026, tek kişi, kart dört bölgenin
+  ortasında; bölge başına 30 vuruş (toplam 120), hafif ve orta şiddet karışık. Kayıt, ekranda karışık sırayla hedef bölgeyi
+  gösteren bir program ile yapıldı; etiket gösterilen hedeftir. Ham kayıtlar repoya konmadı (veri setini paylaşmak zorunlu değil).
+- **Test verisi:** `test-seti/` — kalibrasyondan sonra **kart sökülüp aynı işaretlere yeniden bantlandı ve kart yeniden
+  başlatıldı**; ardından ayrı bir oturumda, eğitimde **hiç kullanılmamış** 40 vuruş (bölge başına 10, karışık sırayla) kaydedildi.
+  Her örnek vuruşu içeren ham 1,4 sn'lik kayıttır (CSV, 6 eksen, ≈1136 Hz); değerlendirme vuruşu kendisi bulur, yani vuruş
+  tespiti de ölçüme dahildir. Biçim: `ornekler/*.csv` + `etiketler.csv` + `siniflar.txt`.
 - **Eğitim süreci:** Bilgisayarda (`training/iz_egit.py`): PyTorch, tam veriyle 400 adım, Adam, sabit tohum; saniyeler sürer.
   Aynı doğrulama katlarında iki taban çizgisiyle karşılaştırıldı (5 katlı çapraz doğrulama, eğitim verisinde):
   ölçeklenmiş 3-NN %72,5, lojistik regresyon %75,0, İZ ağı %75,0 doğruluk.
@@ -84,20 +84,36 @@ yoksa CPU ile çalıştırır (`CONGO_CALISTIRICI=cpu|tidl` ile zorlanabilir). C
 
 | | TIDL (C7x, 8 bit) | Yalnız CPU |
 |---|---|---|
-| Makro-F1 | **0,793** (%95 güven aralığı 0,66–0,91) | 0,793 |
-| Doğruluk | %82,5 (33/40) | %82,5 |
-| Model gecikmesi ortalama / p95 | 1,62 / 1,69 ms | 0,72 / 0,79 ms |
-| Uçtan uca (vuruş tespiti + özellik + model) | 5,9 ms (≈169 vuruş/sn) | 5,0 ms (≈199 vuruş/sn) |
+| Makro-F1 | **0,950** (%95 güven aralığı 0,87–1,00) | 0,950 |
+| Doğruluk | %95 (38/40) | %95 |
+| Model gecikmesi ortalama / p95 | 1,62 / 1,72 ms | 0,70 / 0,80 ms |
+| Uçtan uca (vuruş tespiti + özellik + model) | 6,0 ms (≈168 vuruş/sn) | 5,0 ms (≈198 vuruş/sn) |
 | Vuruşu bulunamayan örnek | 0 | 0 |
+
+Karışıklık matrisi (satır gerçek, sütun tahmin): sağ-üst ve sol-alt 10/10, sağ-alt 9/10 (1 vuruş sağ-üst), sol-üst 9/10 (1 vuruş
+sağ-alt). Taban çizgileri aynı test setinde: ölçeklenmiş 3-NN 37/40, lojistik regresyon 37/40; İZ ağı 38/40.
+
+### Kalibrasyon ve test protokolü (neden kurulum başına kalibrasyon?)
+
+| Eğitim → test | İZ ağı |
+|---|---|
+| Aynı kurulum, aynı oturum (18.12 eğitim → 18.12 test) | 39/40 |
+| **Aynı kurulum, kart söküp takıldıktan sonra** (18.12 kalibrasyon → `test-seti/`) | **38/40** |
+| Farklı gün ve farklı yerleşim (16.12 → 18.12, 120 vuruş) | 43/120 (şans düzeyi %25) |
+
+Model, vuruşun yerini masanın ve kartın yerleşiminin titreşim imzasıyla birlikte öğrenir: aynı kurulumda kart sökülüp aynı
+işaretlere takılsa bile doğruluk korunur, ama başka bir masaya ya da başka bir yerleşime aktarılmaz. Bu yüzden İZ, dokunmatik
+ekranların kalibrasyonu gibi **kurulumdan sonra bir kez** kısa bir kalibrasyon oturumuyla (bölge başına 30 vuruş, ≈6 dakika)
+eğitilir. Kurulumlar arası genelleme (az örnekle kalibrasyon, daha çok yüzey) final aşamasının konusudur.
 
 **TIDL ile CPU karşılaştırması:** 8 bit nicemleme doğruluğu değiştirmedi (kalibrasyon verisinin 80 örneğinin 80'inde TIDL ve CPU
 aynı bölgeyi seçti; olasılıklar arasındaki en büyük fark 0,044). Bu küçük ağda (2 356 parametre) TIDL, CPU'dan yavaştır: verinin
 hızlandırıcıya gidip gelmesinin sabit maliyeti, hesaplamanın kendisinden büyüktür. Her iki durumda da karar, tuş için hedeflenen
 100 ms'nin çok altındadır.
 
-Karışıklık matrisi (satır gerçek, sütun tahmin): sol-üst, sağ-üst ve sol-alt 10/10; **sağ-alt 3/10** (5 vuruş sol-alt, 2 vuruş
-sol-üst sanıldı). Sınırlar: tek kişi, tek oturum, 80 eğitim vuruşu; başka kişiye ve kartın söküp takılmasına dayanıklılık henüz
-ölçülmedi.
+**Sınırlar:** Veri tek kişiden; başka kişilere dayanıklılık henüz ölçülmedi. Test seti 40 vuruş olduğu için güven aralığı geniştir.
+Kart elektrik kesilerek kapanıp açıldığında C7x ile haberleşme kanalları eksik kalabiliyor ve TIDL oturumu açılırken bekliyor;
+böyle bir durumda `sudo reboot` ile düzgün yeniden başlatmak yeterli (referans kurulumdaki gibi yeniden başlatılmış kartta sorun yok).
 
 ## Demo videosu
 
