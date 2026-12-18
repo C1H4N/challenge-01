@@ -5,7 +5,7 @@ kendi titreşim sensörü (ICM-20948 ivmeölçer + jiroskop) vuruşun **hangi b�
 internetsiz, kartın üzerinde verir.
 
 > **Taslak (18 Aralık 2026).** Sonuçlar bugüne kadarki tek kişilik, tek oturumluk veriye aittir. Çok kişili veri, ayrı oturumdan
-> son test seti, TIDL derlemesi ve demo videosu 18–20 Aralık'ta eklenecek; bu bölümler o zaman güncellenecek.
+> son test seti ve demo videosu 18–20 Aralık'ta eklenecek; bu bölümler o zaman güncellenecek.
 
 ## Problem ve kullanım senaryosu
 
@@ -55,8 +55,8 @@ yoksa CPU ile çalıştırır (`CONGO_CALISTIRICI=cpu|tidl` ile zorlanabilir). C
 - **Mimari:** Vuruş tepesine hizalı 144 örneklik (≈127 ms) 6 eksenli pencereden 54 özellik (ivme ve jiroskop için zaman
   bantlarındaki enerji payı ve kısa gecikmeli özilinti; vuruş şiddetinden bağımsız) → 1×1 evrişimlerle yazılmış küçük çok
   katmanlı ağ: 54 → 32 → 16 → 4 (2 356 parametre). Ağ, TIDL'in kesin desteklediği katmanlarla (Conv 1×1, ReLU) kuruldu.
-- **Model biçimi:** ONNX (opset 13, şekil çıkarımı yapılmış); `model/model.onnx` + `model/model_meta.json` (sınıf sırası,
-  özellik ölçekleme değerleri, eğitim bilgisi).
+- **Model biçimi:** ONNX (opset 13, şekil çıkarımı yapılmış, tek çıkış, yalnızca Conv 1×1 ve ReLU); `model/model.onnx` +
+  `model/model_meta.json` (sınıf sırası, özellik ölçekleme değerleri, eğitim bilgisi) + `model/artifacts/` (TIDL derlemesi).
 - **Görev türü:** 4 sınıflı sınıflandırma (vuruşun yapıldığı bölge).
 - **Başarım metriği ve gerekçesi:** Makro-F1. Her bölgeye eşit ağırlık verir; bir bölgenin sürekli başka bölge sanılması
   (gerçek kullanımda yanlış tuş) doğruluğu az etkilerken Makro-F1'i belirgin düşürür. Ek olarak %95 bootstrap güven aralığı,
@@ -71,28 +71,33 @@ yoksa CPU ile çalıştırır (`CONGO_CALISTIRICI=cpu|tidl` ile zorlanabilir). C
 - **Eğitim süreci:** Bilgisayarda (`training/iz_egit.py`): PyTorch, tam veriyle 400 adım, Adam, sabit tohum; saniyeler sürer.
   Aynı doğrulama katlarında iki taban çizgisiyle karşılaştırıldı (5 katlı çapraz doğrulama, eğitim verisinde):
   ölçeklenmiş 3-NN %72,5, lojistik regresyon %75,0, İZ ağı %75,0 doğruluk.
-- **Hızlandırıcıya derleme:** TI edgeai-tidl-tools 11_00_06_00 (TI'ye göre derleme yalnızca x86 bilgisayarda yapılabilir),
-  8 bit, `c7x_firmware_version 11_00_00_00`; `training/tidl_derle.py`. TIDL içe aktarımı ağın 7 düğümünün tamamını tek alt
-  grafik olarak C7x'e atıyor; derlemenin tamamlanması ve kartta doğrulanması sürüyor.
-- **Hızlandırıcıda / CPU'da çalışan kısım:** Vuruş tespiti ve özellik çıkarımı CPU'da (numpy, ≈4 ms); sınıflandırıcı ağın
-  tamamı TIDL ile C7x'te çalışacak şekilde tasarlandı. Aşağıdaki sonuçlar şimdilik CPU ile alınmıştır.
+- **Hızlandırıcıya derleme:** TI edgeai-tidl-tools 11_00_06_00, 8 bit nicemleme, 20 kare temel kalibrasyon,
+  `c7x_firmware_version 11_00_00_00`; `training/tidl_derle.py`. TI'ye göre derleme yalnızca x86 bilgisayarda yapılabildiği için
+  Ubuntu 22.04 x86 üzerinde (GitHub Actions) yapıldı. Derlenmiş ağ dosyasının başlığı `0x20250429` (SDK 11.0) doğrulandı.
+- **Hızlandırıcıda / CPU'da çalışan kısım:** Sınıflandırıcı ağın **5 düğümünün tamamı** tek alt grafik olarak C7x/MMA'da
+  (TIDL) çalışır, CPU'ya düşen katman yoktur. Vuruş tespiti ve 54 özelliğin çıkarımı CPU'da (numpy, ≈4 ms) yapılır.
 - **Hazır model kullanıldıysa:** Kullanılmadı; model sıfırdan eğitildi.
 
 ## Sonuçlar
 
-`olcum/calistir.py` ile gerçek T3-GEM-O1 üzerinde, `test-seti/` ile (18 Aralık 2026, CPU, sonuç `basarili`):
+`olcum/calistir.py` ile gerçek T3-GEM-O1 üzerinde, `test-seti/` ile (18 Aralık 2026, sonuç `basarili`):
 
-| | Değer |
-|---|---|
-| Makro-F1 | 0,793 (%95 güven aralığı 0,66–0,91) |
-| Doğruluk | %82,5 (33/40) |
-| Model gecikmesi ortalama / p95 (CPU) | 0,72 / 0,79 ms |
-| Uçtan uca (vuruş tespiti + özellik + model) | 5,0 ms (≈199 vuruş/sn) |
-| Vuruşu bulunamayan örnek | 0 |
+| | TIDL (C7x, 8 bit) | Yalnız CPU |
+|---|---|---|
+| Makro-F1 | **0,793** (%95 güven aralığı 0,66–0,91) | 0,793 |
+| Doğruluk | %82,5 (33/40) | %82,5 |
+| Model gecikmesi ortalama / p95 | 1,62 / 1,69 ms | 0,72 / 0,79 ms |
+| Uçtan uca (vuruş tespiti + özellik + model) | 5,9 ms (≈169 vuruş/sn) | 5,0 ms (≈199 vuruş/sn) |
+| Vuruşu bulunamayan örnek | 0 | 0 |
+
+**TIDL ile CPU karşılaştırması:** 8 bit nicemleme doğruluğu değiştirmedi (kalibrasyon verisinin 80 örneğinin 80'inde TIDL ve CPU
+aynı bölgeyi seçti; olasılıklar arasındaki en büyük fark 0,044). Bu küçük ağda (2 356 parametre) TIDL, CPU'dan yavaştır: verinin
+hızlandırıcıya gidip gelmesinin sabit maliyeti, hesaplamanın kendisinden büyüktür. Her iki durumda da karar, tuş için hedeflenen
+100 ms'nin çok altındadır.
 
 Karışıklık matrisi (satır gerçek, sütun tahmin): sol-üst, sağ-üst ve sol-alt 10/10; **sağ-alt 3/10** (5 vuruş sol-alt, 2 vuruş
 sol-üst sanıldı). Sınırlar: tek kişi, tek oturum, 80 eğitim vuruşu; başka kişiye ve kartın söküp takılmasına dayanıklılık henüz
-ölçülmedi. TIDL ile CPU karşılaştırması derleme tamamlanınca eklenecek.
+ölçülmedi.
 
 ## Demo videosu
 
