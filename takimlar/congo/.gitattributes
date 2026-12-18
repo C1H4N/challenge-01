@@ -1,2 +1,4 @@
 # Kabuk betikleri kartta (Linux) çalışır; Windows'ta düzenlense de LF satır sonuyla kalsın
 *.sh text eol=lf
+# TIDL derleme çıktıları olduğu gibi kalmalı (satır sonu dönüştürülürse TIDL ağ dosyasını açamıyor)
+model/artifacts/** -text
