@@ -106,6 +106,12 @@ def onnx_aktar(model: IzAgi, yol: Path) -> None:
     ornek = torch.zeros(1, OZELLIK_SAYISI, 1, 1)
     torch.onnx.export(model, ornek, str(yol), input_names=["ozellik"], output_names=["logitler", "gomme"],
                       opset_version=13, dynamo=False)
+    # TIDL, ara katmanların boyutunu bilmezse hiçbir katmanı hızlandırıcıya almaz ("Unknown input dimension");
+    # şekil çıkarımı bütün ara tensörlerin boyutunu modele yazar.
+    import onnx
+    model_onnx = onnx.shape_inference.infer_shapes(onnx.load(str(yol)), strict_mode=True)
+    onnx.checker.check_model(model_onnx)
+    onnx.save(model_onnx, str(yol))
 
 
 def main(argv: list[str] | None = None) -> int:
