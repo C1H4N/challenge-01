@@ -6,7 +6,7 @@ parça → iz.model_girdisi (vuruş penceresi + 54 özellik + ölçekleme) → T
 Kart üzerinde (root; TIDL için /opt/t3-edgeai-env yüklenmiş olmalı):
     sudo bash -c 'source /opt/t3-edgeai-env && python3 src/canli.py'
 Panel kartta 127.0.0.1:8765'te açılır; bilgisayardan görmek için:
-    ssh -L 8765:127.0.0.1:8765 gemstone@192.168.7.2   →   http://127.0.0.1:8765
+    ssh -L 8765:127.0.0.1:8765 kullanici@kart   →   http://127.0.0.1:8765
 Bilgisayarda sensörsüz deneme (test setindeki kayıtları art arda oynatır, CPU ile):
     python src/canli.py --tekrar test-seti --calistirici cpu --hizli
 """
@@ -70,6 +70,7 @@ class Algilayici:
         self.son_taban = -10**9
         self.bekleyen: int | None = None
         self.susma_bitis = 0
+        self.son_tepe: int | None = None
 
     def besle(self, blok: np.ndarray) -> np.ndarray | None:
         """Yeni örnekleri ekler; tamamlanmış bir vuruş varsa parçasını döndürür."""
@@ -85,16 +86,26 @@ class Algilayici:
             self.esik = max(EN_DUSUK_TEPE_G, GURULTU_KATI * gurultu)
             self.son_taban = son
         if self.bekleyen is None:
-            ilk = max(bas, self.susma_bitis)
+            # Tek örneklik gürültü darbelerini ele. İkili, FIFO blok sınırına denk gelebilir.
+            ilk = max(bas - 1, self.susma_bitis, 0)
             if ilk < son:
                 sapma = np.linalg.norm(self.tampon.aralik(ilk, son)[:, :3] - self.taban, axis=1)
-                asan = np.flatnonzero(sapma > self.esik)
+                yuksek = sapma > self.esik
+                asan = np.flatnonzero(yuksek[:-1] & yuksek[1:])
                 if asan.size:
                     self.bekleyen = ilk + int(asan[0])
         if self.bekleyen is not None and son >= self.bekleyen + SONRA_ORNEK:
-            parca = self.tampon.aralik(self.bekleyen - int(self.hz * ONCE_S), self.bekleyen + SONRA_ORNEK)
-            self.susma_bitis = self.bekleyen + int(self.hz * SUSMA_S)
+            baslangic = max(0, self.bekleyen - int(self.hz * ONCE_S))
+            parca = self.tampon.aralik(baslangic, self.bekleyen + SONRA_ORNEK)
+            tetik = self.bekleyen
             self.bekleyen = None
+            # Geçmiş pencere susma süresinden uzun. Bir yankı eski tepeyi tekrar seçebilir.
+            ivme = parca[:, :3] - np.median(parca[:, :3], axis=0)
+            tepe = baslangic + int(np.argmax(np.linalg.norm(ivme, axis=1)))
+            if self.son_tepe is not None and tepe <= self.son_tepe:
+                return None
+            self.son_tepe = tepe
+            self.susma_bitis = tetik + int(self.hz * SUSMA_S)
             return parca
         return None
 

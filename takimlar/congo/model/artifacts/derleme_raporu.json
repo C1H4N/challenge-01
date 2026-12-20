@@ -2,7 +2,7 @@
   "model": "model/model.onnx",
   "bit": 8,
   "firmware": "11_00_00_00",
-  "kalibrasyon_kare": 20,
+  "kalibrasyon_kare": 24,
   "baslik_dogrulandi": true,
   "baslik_mesaji": "subgraph_0_tidl_net.bin başlık 0x20250429 doğrulandı",
   "uretilen_dosyalar": [

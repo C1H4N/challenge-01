@@ -1,0 +1,18 @@
+{
+  "metrik_adi": "Makro-F1",
+  "metrik_degeri": 0.91429,
+  "fps": 608.487,
+  "gecikme_ort_ms": 1.6434,
+  "gecikme_p95_ms": 1.7187,
+  "ornek_sayisi": 80,
+  "ek_metrikler": {
+    "dogruluk": 0.9125,
+    "makro_f1_ga_alt": 0.843986,
+    "makro_f1_ga_ust": 0.967998,
+    "uc_uca_gecikme_ort_ms": 6.1595,
+    "uc_uca_fps": 162.35,
+    "bilinen_ornek_sayisi": 80.0,
+    "vurus_bulunamayan": 0.0,
+    "tidl_aktif": 1.0
+  }
+}
