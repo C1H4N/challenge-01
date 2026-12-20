@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>İZ · Canlı</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1200px;padding:3vw;background:#f2f4f5;color:#122d38;font:16px/1.5 system-ui}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,4vw,38px);letter-spacing:-1px}h1 b{color:#00725e}
+h2{font-size:18px;margin-bottom:10px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+#cihaz{background:#dff3ee;color:#00574a;border-radius:20px;padding:5px 14px;font-weight:700}
+#cihaz.cpu{background:#ffe4ac;color:#734806}
+main{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+section,aside{background:#fff;padding:20px;border:1px solid #dbe4e7;border-radius:16px}
+#masa{display:grid;grid-template-columns:1fr 1fr;gap:12px;aspect-ratio:3/2}
+.bolge{border:2px solid #c8d6da;border-radius:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;
+ background:#f7fafa;transition:background-color .25s,border-color .25s,transform .12s}
+.bolge .ad{font-size:14px;color:#4a6570}.bolge .komut{font-size:clamp(22px,3.4vw,34px);font-weight:750}
+.bolge .hal{font-size:15px;font-weight:650;color:#4a6570}
+.bolge.acik{border-color:#006d60}.bolge.acik .hal{color:#006d60}
+.bolge.vur{background:#006d60;border-color:#006d60;color:#fff;transform:scale(.98)}
+.bolge.vur .ad,.bolge.vur .hal{color:#e3f5f1}
+#son{min-height:56px;margin-top:14px;font-size:18px}#son b{color:#006d60}
+#sayilar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+#sayilar div{background:#f2f4f5;border-radius:10px;padding:10px;text-align:center}
+#sayilar strong{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+#sayilar small,footer,small{font-size:13px;color:#4a6570}
+ol{list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums;font-size:14px}
+ol li{border-bottom:1px solid #e3ebed;padding:6px 0;display:flex;justify-content:space-between;gap:8px}
+ol li.gri{color:#6b818a}
+button{font:inherit;border-radius:8px;padding:8px 12px;border:1px solid #c8d6da;background:#fff;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid #006d60;outline-offset:2px}
+footer{padding:16px 0}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.bolge{transition:none}.bolge.vur{transform:none}}
+</style>
+<header><h1><b>İZ</b> / Masa = kontrol paneli</h1><span id="cihaz">Bağlanıyor…</span></header>
+<main>
+<section>
+<h2>Masadaki bölgeler</h2>
+<div id="masa" aria-live="polite"></div>
+<p id="son" role="status">Masaya vurun.</p>
+</section>
+<aside>
+<div id="sayilar">
+<div><strong id="n-vurus">0</strong><small>tuş</small></div>
+<div><strong id="n-belirsiz">0</strong><small>belirsiz (sayılmadı)</small></div>
+<div><strong id="sure">0</strong><small>saniye</small></div>
+</div>
+<h2>Son olaylar</h2>
+<ol id="olaylar"></ol>
+<p style="margin-top:12px"><button id="sifirla">Sayaçları sıfırla</button></p>
+</aside>
+</main>
+<footer>Kararı T3 Gemstone O1 kartı verir: kart üstü ICM-20948 → vuruş penceresi → 54 özellik → model. Bu sayfa yalnızca sonucu gösterir.</footer>
+<script>
+const $=id=>document.getElementById(id);
+const DUZEN=['sol-üst','sağ-üst','sol-alt','sağ-alt'];
+let sonNo=-1,kuruldu=false;
+function kur(d){
+  $('masa').innerHTML=DUZEN.map(s=>`<div class="bolge" id="b-${s}"><span class="ad">${s}</span>`+
+    `<span class="komut">${d.komutlar[s]||s}</span><span class="hal">kapalı</span></div>`).join('');
+  const tidl=d.saglayicilar[0]==='TIDLExecutionProvider';
+  const yer=d.kaynak==='sensor'?'Kartta · canlı sensör':'Kayıt oynatma';
+  $('cihaz').textContent=yer+(tidl?' · TIDL (C7x hızlandırıcı)':' · CPU');
+  $('cihaz').classList.toggle('cpu',!tidl);
+  kuruldu=true;
+}
+function satir(o){
+  if(o.tur==='bos')return `<li class="gri"><span>${o.zaman}</span><span>titreşim, vuruş değil</span></li>`;
+  if(o.tur==='belirsiz')return `<li class="gri"><span>${o.zaman}</span><span>belirsiz · ${o.bolge}? %${Math.round(o.guven*100)}</span></li>`;
+  return `<li><span>${o.zaman} · #${o.no}</span><span>${o.bolge} → <b>${o.komut}</b> · %${Math.round(o.guven*100)} · ${o.karar_ms} ms</span></li>`;
+}
+async function yenile(){
+  try{
+    const d=await (await fetch('/durum')).json();
+    if(!kuruldu)kur(d);
+    for(const s of DUZEN){
+      const e=$('b-'+s);if(!e)continue;
+      e.classList.toggle('acik',!!d.anahtar[s]);
+      e.querySelector('.hal').textContent=d.anahtar[s]?'açık':'kapalı';
+    }
+    $('n-vurus').textContent=d.sayac.vurus;$('n-belirsiz').textContent=d.sayac.belirsiz;$('sure').textContent=d.sure_s;
+    d.olaylar.forEach(o=>o.komut=d.komutlar[o.bolge]||o.bolge);
+    $('olaylar').innerHTML=d.olaylar.map(satir).join('');
+    const o=d.olaylar[0];
+    if(o&&o.no!==sonNo){
+      sonNo=o.no;
+      if(o.tur==='vurus'){
+        const e=$('b-'+o.bolge);e.classList.add('vur');setTimeout(()=>e.classList.remove('vur'),450);
+        $('son').innerHTML=`<b>${o.bolge}</b> → ${o.komut} ${o.acik?'açıldı':'kapandı'} · güven %${Math.round(o.guven*100)} · model ${o.model_ms} ms, toplam karar ${o.karar_ms} ms`;
+      }else if(o.tur==='belirsiz'){
+        $('son').textContent=`Belirsiz titreşim (${o.bolge}? %${Math.round(o.guven*100)}): tuş sayılmadı.`;
+      }
+    }
+  }catch(e){$('cihaz').textContent='Bağlantı yok';}
+}
+$('sifirla').onclick=()=>fetch('/sifirla',{method:'POST',headers:{'X-Iz':'1'}}).then(yenile);
+setInterval(yenile,120);yenile();
+</script>
